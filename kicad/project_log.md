@@ -9,7 +9,7 @@
 | Hạng mục | Quyết định đã chốt | Tác động chính |
 | :--- | :--- | :--- |
 | **Kiến trúc chuyển mạch** | **9 khóa nối ngang (cross-tie)** trên ma trận 4S4P cố định (4 chuỗi 4S đấu cố định trên PCB; 9 cặp MOSFET back-to-back = **18 MOSFET**). | Tạo đủ 4 cấu hình SP, BL, HC, TCT; tối ưu diện tích PCB, tổn hao dẫn và số chân GPIO. |
-| **Bảo vệ dàn pin trên PCB** | **16 diode bypass Schottky** (1 diode song song mỗi tấm, cho phép DNP nếu tấm đã có sẵn) + **1 cầu chì tổng** + **1 diode TVS chống xung đầu ra** (không dùng diode chặn chuỗi). | Chống hot-spot khi che bóng cục bộ, bảo vệ xung quá áp cho MOSFET 60V và INA228 85V, tránh sụt áp 0.4–0.5V ở mỗi chuỗi. |
+| **Bảo vệ dàn pin trên PCB** | **Bắt buộc lắp đủ 16 diode bypass Schottky `1N5822`** (1 diode song song mỗi tấm) + **1 cầu chì tổng** + **1 diode TVS chống xung đầu ra** (không dùng diode chặn chuỗi). | Chống hot-spot triệt để khi che bóng cục bộ, bảo vệ xung quá áp cho MOSFET 60V và INA228 85V, tránh sụt áp 0.4–0.5V ở mỗi chuỗi. |
 | **Tương thích sạc PWM Suoer 30A (12V)** | Giữ nguyên phần cứng ma trận 4S4P nối thẳng đầu ra sang bộ sạc như đề bài; phân tích đầy đủ rủi ro áp/hiệu suất PWM và khuyến nghị nâng cấp MPPT hoặc hệ 24V khi chạy thực tế. | Không phát sinh mạch buck công suất lớn hay khóa cắt phụ ngoài phạm vi đồ án. |
 | **Mạch cách ly & kích Gate** | **9× Opto quang điện `VOM1271T`** (SOP-4 pitch 2.54 mm, tích hợp xả nhanh JFET nội), **kích trực tiếp từ 9 chân GPIO ESP32-S3** qua điện trở hạn dòng ($I_F \approx 10\text{ mA}$). | Không cần 9 nguồn DC-DC cách ly `B0512S-1W`; tổng dòng tải thấp, dùng trực tiếp nguồn USB; **bắt buộc dùng MOSFET Logic-Level $Q_g$ thấp**. |
 | **Đo lường INA228 & Tham chiếu Mass** | Giao tiếp I2C trực tiếp với ESP32-S3; đo **High-side trên `PV+`**; nối đơn điểm **`GND_ESP32` ↔ `PV-`**. | Cần cấp nguồn USB cách ly cho ESP32-S3 (sạc rời/pin dự phòng/laptop chạy pin), **tuyệt đối không nối chung `BAT-`** do sạc PWM Suoer là loại dương chung. |
@@ -355,6 +355,23 @@ Ký hiệu ma trận tấm pin $P_{r,c}$ với hàng $r \in \{1, 2, 3, 4\}$ (t�
                • MOSFET STP55NF06L có V_DSS = 60V ==> Hệ số an toàn 2.34× (che bóng) và 1.75× (cực hạn 34.2V).
 ```
 
+   - **Chứng minh tính toán chọn mức an toàn $V_{DSS} \ge 60\text{ V}$ cho MOSFET (từ 4 tiêu chuẩn vật lý – kỹ thuật độc lập):**
+     1. **Tiêu chuẩn 1 — Biên độ giảm tải điện áp (*Voltage Derating* chuẩn công nghiệp, $k_V = 1.6\text{--}1.7\times$):**
+        - Xét điện áp hở mạch cực đại chuỗi 4S ($V_{oc,4S,\max} = 34.20\text{ V}$, có thể tăng thêm $\approx +5.25\%$ lên **$36.00\text{ V}$** nếu trời lạnh sâu hơn $15^\circ\text{C}$ theo $\beta_{Voc} \approx -0.35\%/^\circ\text{C}$).
+        - Quy tắc điện tử công suất chỉ khai thác tối đa $60\text{--}65\%$ định mức $V_{DSS}$ để chống lão hóa và quá độ:
+          $$V_{DSS,\text{req1}} = k_V \cdot V_{oc,4S,\max} = (1.6 \dots 1.7) \times 34.20\text{ V} = \mathbf{54.72\text{ V} \dots 58.14\text{ V}} \implies \text{Chọn cấp thương mại } \mathbf{60\text{ V}}$$
+     2. **Tiêu chuẩn 2 — Xung quá áp cảm ứng đường dây ($L \cdot di/dt$) khi đóng/ngắt tải:**
+        - Tổng chiều dài 1 vòng dây từ dàn 16 tấm pin về PCB khoảng $l \approx 3\text{--}4\text{ m}$ có điện cảm ký sinh $L_{\text{wire}} \approx 4\,\mu\text{H}$ ($\sim 1\,\mu\text{H/m}$). Khi bộ sạc PWM Suoer cắt đột ngột dòng $I = 10.80\text{ A}$ trong thời gian $t_f \approx 2\,\mu\text{s}$:
+          $$V_{\text{spike}} = L_{\text{wire}} \cdot \frac{\Delta I}{\Delta t} \approx 4\,\mu\text{H} \times \frac{10.80\text{ A}}{2\,\mu\text{s}} = \mathbf{21.6\text{ V}}$$
+          $$V_{\text{peak}} = V_{oc,4S,\max} + V_{\text{spike}} = 34.20 + 21.6 = \mathbf{55.8\text{ V}} \quad (< 60\text{ V, nhưng đánh thủng ngay MOSFET 40V!})$$
+     3. **Tiêu chuẩn 3 — Phối hợp cách điện bắt buộc với Diode TVS bảo vệ `1.5KE43A` *(Điều kiện chặt nhất)*:**
+        - Để diode TVS **không rò dòng** ở điện áp hở mạch $34.20\text{ V}$ (và trời lạnh $36.0\text{ V}$), mã TVS thương mại nhỏ nhất đạt yêu cầu là **`1.5KE43A`** có $V_{RWM} = 36.80\text{ V}$, bắt đầu đánh thủng ở $V_{BR,\min} = 40.90\text{ V}$ và có **điện áp ghim cực đại $V_{C,\max} = 59.30\text{ V}$** (tỷ số ghim $V_C / V_{RWM} = 1.61$).
+        - Để TVS cắt được xung **TRƯỚC KHI** MOSFET bị đánh thủng tuyết lở, bắt buộc thỏa mãn điều kiện phối hợp bảo vệ:
+          $$V_{DSS,\text{MOSFET}} > V_{C,\max}(\text{1.5KE43A}) = \mathbf{59.30\text{ V}} \implies \mathbf{V_{DSS} \ge 60\text{ V}}$$
+          *(MOSFET 40V bị chết trước cả ngưỡng mở $V_{BR} = 40.9\text{ V}$ của TVS; MOSFET 55V như `IRLZ44N` vẫn nằm dưới đỉnh ghim cực đại $59.3\text{ V}$ nên chỉ dùng làm phương án dự phòng khi hết hàng 60V).*
+     4. **Tiêu chuẩn 4 — Tối ưu $R_{DS(on)}$ & Chi phí (Tại sao dừng ở 60V chứ không tăng lên 100V?):**
+        - Trong vật lý MOSFET Silicon, điện trở dẫn tăng theo lũy thừa của áp đánh thủng: $R_{DS(on)} \propto V_{DSS}^{2.5}$ (tăng từ 60V lên 100V làm $R_{DS(on)}$ tăng lý thuyết tới $(100/60)^{2.5} \approx 3.59\times$). Thực tế ở cùng tầm giá ~10k VNĐ, `IRL540N` (100V) có $R_{DS(on)} = 53\,\text{m}\Omega$ (gấp $2.65\times$ so với `STP55NF06L` $20\,\text{m}\Omega$) dẫn tới **thermal runaway** ở $5.4\text{ A}$. Ngược lại, hạ từ 60V (`STP55NF06L`) xuống 55V (`IRLZ44N`) cũng không rẻ hơn đáng kể tại thị trường VN (cùng ~7–12k VNĐ/con). Do đó **$60\text{ V}$ là điểm tối ưu tuyệt đối** giữa an toàn phối hợp TVS, suy hao dẫn thấp và chi phí.
+
 2. **Dòng điện liên tục cực đại qua 1 khóa khi ON:**
    - Xét bất kỳ lát cắt dọc chia 4 cột thành $k$ cột bên trái và $(4-k)$ cột bên phải:
      - **Khóa biên ($S_{k,1}$ và $S_{k,3}$, $k=1$ hoặc $3$):** Dòng chuyển hướng tối đa qua 1 nút biên bị chặn bởi dòng của 1 cột ngoài cùng $\Rightarrow I_{sw,\text{outer},\max} = 1 \times I_{sc,1} = \mathbf{2.70\text{ A}}$ *(thực đo: $2.28\text{ A}$)*.
@@ -649,7 +666,7 @@ $$T_j = T_a + P_{1\text{ FET}} \cdot R_{\theta JA} \quad \Longleftrightarrow \qu
   - *Chi phí xử lý gần như bằng 0:* Tổng chi phí cho 9 tụ gốm $4.7\text{ nF}$ và 18 điện trở $100\,\Omega$ chỉ khoảng $\sim 4\,000$ VNĐ (kèm luật đi dây 2 lớp miễn phí), đổi lại loại bỏ triệt để rủi ro kích mở giả và nhiễu đo lường. Vì vậy **bắt buộc giữ nguyên giải pháp chống Miller**.
 
 - **Giải pháp triệt tiêu đồng bộ (tương thích hoàn hảo với `VOM1271T` dòng $\mu\text{A}$):**
-  1. **KHÔNG dùng điện trở kéo xuống $R_{gs}$ giá trị thấp** (như $10\text{ k}\Omega$ hay $100\text{ k}\Omega$), vì với dòng $I_{SC} = 15\,\mu\text{A}$, $10\text{ k}\Omega$ chỉ tạo ra $0.15\text{ V}$ làm MOSFET không thể mở! Ta tận dụng mạch xả JFET nội của `VOM1271T`; chỉ bố trí tùy chọn $R_{gs} = \mathbf{10\text{ M}\Omega}$ (rò chỉ $0.85\,\mu\text{A}$, có thể DNP hoặc hàn để tăng an toàn tĩnh điện ESD).
+  1. **LOẠI BỎ HOÀN TOÀN điện trở kéo xuống $R_{gs}$ ngoài** (cấm dùng $R_{gs}$ giá trị thấp như $10\text{ k}\Omega\text{--}100\text{ k}\Omega$ vì dòng $I_{SC} = 15\,\mu\text{A}$ sẽ bị rò sạch áp kích; đồng thời lược bỏ luôn $9\times R_{gs} = 10\text{ M}\Omega$ vì `VOM1271T` đã tích hợp sẵn mạch xả JFET nội nhanh, giúp giảm thêm 9 linh kiện cho PCB gọn hơn).
   2. **Đặt điện trở Gate riêng biệt $R_{g1} = R_{g2} = \mathbf{100\,\Omega}$** sát chân Gate mỗi MOSFET: dập tắt hoàn toàn dao động cộng hưởng $LC$ giữa 2 cực Gate đấu song song (điện trở tắt dần tới hạn $R_{\text{crit}} = 2\sqrt{L_{\text{loop}}/C_{iss}} = 2\sqrt{50\text{nH}/1.7\text{nF}} \approx \mathbf{10.9\,\Omega}$; chọn $100\,\Omega \gg 10.9\,\Omega$ cho hệ số tắt dần $\zeta = R_g / R_{\text{crit}} \approx \mathbf{9.2} \gg 1$ — quá tắt dần *overdamped*, triệt tiêu 100% ringing!), đồng thời gần như không gây sụt áp DC ($15\,\mu\text{A} \times 100\,\Omega = 1.5\text{ mV}$) và không làm chậm $t_{on}$ đáng kể.
   3. **Bố trí tụ gốm chống Miller $C_{gs,\text{ext}} = \mathbf{2.2\text{ nF}}$ (hoặc $\mathbf{4.7\text{ nF}}$, 50V, C0G/NP0 hoặc X7R)** song song giữa nút chung Gate (phía trước $R_{g1}, R_{g2}$) và nút chung Source:
      - **Không tiêu thụ bất kỳ dòng DC nào** của `VOM1271T` ở trạng thái tĩnh!
@@ -710,7 +727,7 @@ $$T_j = T_a + P_{1\text{ FET}} \cdot R_{\theta JA} \quad \Longleftrightarrow \qu
 | | $dV_{DS}/dt$, $\Delta V_{DS}$ | $\text{V}/\mu\text{s}$, V | Tốc độ biến thiên và biên độ bước nhảy điện áp trên 2 cực Drain–Source khi khóa đang OFF. |
 | | $i_{\text{Miller}}$, $V_{GS,\text{Miller}}$ | mA, V | Dòng xung bơm ngược qua $C_{gd}$ vào Gate và điện áp nhiễu cảm ứng lên cực Gate khi gặp bước nhảy $dV_{DS}/dt$. |
 | | $R_{g1}$, $R_{g2}$ | $\Omega$ | Hai điện trở Gate nối tiếp riêng biệt sát chân Gate `Q1, Q2` ($100\,\Omega$) giúp dập dao động cao tần giữa 2 Gate song song. |
-| | $R_{gs}$ | $\Omega$ | Điện trở kéo xuống giữa Gate và Source (cấm dùng trị số nhỏ với opto dòng $\mu\text{A}$; chỉ bố trí tùy chọn $10\text{ M}\Omega$). |
+| | $R_{gs}$ | $\Omega$ | Điện trở kéo xuống giữa Gate và Source (**đã loại bỏ hoàn toàn** vì `VOM1271T` dòng $\mu\text{A}$ và có sẵn mạch xả JFET nội). |
 | | $L_{\text{loop}}$, $L \cdot di/dt$ | nH, V | Điện cảm ký sinh vòng dây kích Gate–Source trên PCB và xung áp nhiễu cảm ứng khi dòng biến thiên nhanh. |
 | | $f_{\text{ring}}$, $R_{\text{crit}}$, $\zeta$ | MHz, $\Omega$, — | Tần số cộng hưởng ký sinh $LC$ vòng Gate ($\approx 17.3\text{ MHz}$), điện trở tắt dần tới hạn ($10.9\,\Omega$) và hệ số tắt dần ($\zeta \approx 9.2 > 1$: quá tắt dần, không dao động). |
 
@@ -751,25 +768,25 @@ Toàn bộ các công trình trích dẫn dưới đây đều là tài liệu b
 | **18 MOSFET khóa** | TO-220 đứng + khe tản nhiệt: $2\,160\text{ mm}^2$ | `STP55NF06L` TO-220 đứng gọn: $1\,584\text{ mm}^2$ | **DPAK / TO-252 SMD** (`STD55NF06LT4` + đồng 2oz): $1\,607\text{ mm}^2$ |
 | **16 Diode Bypass** | `1N5822` nằm ngang (17×6.5 mm): $1\,768\text{ mm}^2$ | **`1N5822` dựng đứng** (pitch 5.08 mm): **$900\text{ mm}^2$** | **SMD `SS34`/`SK34`** (SMB/SMC) hoặc `1N5822` đứng: **$468\text{ mm}^2$** |
 | **9 Opto `VOM1271T`** | SOP-4: $432\text{ mm}^2$ | SOP-4 (bố trí tối ưu): $347\text{ mm}^2$ | SOP-4 (bố trí tối ưu): $347\text{ mm}^2$ |
-| **66 Linh kiện thụ động & 9 LED** | Cắm lỗ 1/4W, tụ gốm THT, LED 3mm: $2\,904\text{ mm}^2$ | **SMD `0805`/`1206`** ($660\text{ mm}^2$, nhét 50% dưới gầm ESP32 / mặt `B.Cu`): **$330\text{ mm}^2$** | **SMD `0805`** (nhét 60% mặt `B.Cu` / gầm ESP32): **$203\text{ mm}^2$** |
+| **57 Linh kiện thụ động & 9 LED** *(đã loại 9× $R_{gs}$)* | Cắm lỗ 1/4W, tụ gốm THT, LED 3mm: $2\,508\text{ mm}^2$ | **SMD `1206` (Đã chốt)** ($641\text{ mm}^2$, nhét 50% dưới gầm ESP32 / mặt `B.Cu`): **$321\text{ mm}^2$** | **SMD `1206`** (nhét 60% mặt `B.Cu` / gầm ESP32): **$256\text{ mm}^2$** |
 | **Module `ESP32-S3` + `INA228` + Cầu chì + TVS** | $2\,898\text{ mm}^2$ (TVS DO-201AD) | $2\,898\text{ mm}^2$ *(cắm ESP32 lên header cao 8.5 mm để dùng gầm dưới)* | $2\,810\text{ mm}^2$ *(TVS đổi sang SMD `SMBJ40A`)* |
-| **Tổng diện tích footprint thô** | $11\,974\text{ mm}^2$ | **$7\,870\text{ mm}^2$** | **$6\,598\text{ mm}^2$** |
-| **Kích thước PCB ước tính thực tế** | **~165 × 110 mm** ($18\,150\text{ mm}^2$) | **~125 × 95 mm** ($11\,875\text{ mm}^2$) — **Giảm ~37%!** | **~100 × 95 mm** ($\le 100\times 100\text{ mm}$) — **Giảm ~49%!** |
-| **Độ khó hàn tay tại nhà** | Dễ | **Rất dễ** (`0805`/`1206` hàn bằng mỏ hàn thường dễ) | Trung bình–Khó (DPAK pad nhiệt lớn cần mỏ hàn ≥60W hoặc PCBA) |
+| **Tổng diện tích footprint thô** | $11\,578\text{ mm}^2$ | **$7\,861\text{ mm}^2$** | **$6\,651\text{ mm}^2$** |
+| **Kích thước PCB ước tính thực tế** | **~160 × 105 mm** ($16\,800\text{ mm}^2$) | **~125 × 95 mm** ($11\,875\text{ mm}^2$) — **Giảm ~35%!** | **~100 × 95 mm** ($\le 100\times 100\text{ mm}$) — **Giảm ~46%!** |
+| **Độ khó hàn tay tại nhà** | Dễ | **Rất dễ** (`1206` to 3.2×1.6 mm hàn tay cực khỏe) | Trung bình–Khó (DPAK pad nhiệt lớn cần mỏ hàn ≥60W hoặc PCBA) |
 
 #### 2. Lộ trình Triển khai Thu gọn Kích thước PCB Xuyên suốt Phase 2 → Phase 6
 - **Phase 2 (Kiến trúc & BOM):**
-  - Chuyển toàn bộ **66 linh kiện tín hiệu/thụ động/LED** (`18× R_g 100Ω`, `9× C_gs 4.7nF`, `9× R_gs 10MΩ DNP`, `9× R_LED 180Ω`, `9× R_stat 1kΩ`, `9× LED`, `2× R_pullup 4.7kΩ`, `1× C_decouple 100nF`) sang chuẩn **SMD `0805`** (hoặc `1206` nếu muốn dễ gắp nhíp hơn) — vừa giảm ~80% diện tích thụ động, vừa đặt sát chân MOSFET giảm mạnh $L_{\text{loop}}$.
-  - Chốt **16× `1N5822`** dùng footprint **Vertical THT (`D_DO-201AD_P5.08mm_Vertical`)** (cắt giảm 50% diện tích so với nằm ngang mà không cần đổi mã linh kiện); đồng thời cung cấp phương án thay thế SMD (`STD55NF06LT4` DPAK + `SS34` SMB + `SMBJ40A` + Domino `3.81 mm`) nếu người dùng muốn chốt hẳn **Tier 2 ($\le 100\times 100\text{ mm}$)**.
+  - Chốt chuyển toàn bộ **57 linh kiện tín hiệu/thụ động/LED** (`18× R_g 100Ω`, `9× C_gs 4.7nF`, `9× R_LED 180Ω`, `9× R_stat 1kΩ`, `9× LED`, `2× R_pullup 4.7kΩ [DNP]`, `1× C_decouple 100nF` — đã loại bỏ hoàn toàn `9× R_gs`) sang chuẩn **SMD `1206`** ($3.2 \times 1.6\text{ mm}$, điện trở chịu 1/4W) — cực dễ hàn tay, giảm ~75% diện tích thụ động và đặt sát chân MOSFET giảm mạnh $L_{\text{loop}}$.
+  - Chốt **bắt buộc lắp đủ 16× `1N5822`** dùng footprint **Vertical THT (`D_DO-201AD_P5.08mm_Vertical`)** (cắt giảm 50% diện tích so với nằm ngang mà không cần đổi mã linh kiện); đồng thời cung cấp phương án thay thế SMD (`STD55NF06LT4` DPAK + `SS34` SMB + `SMBJ40A` + Domino `3.81 mm`) nếu người dùng muốn chốt hẳn **Tier 2 ($\le 100\times 100\text{ mm}$)**.
 - **Phase 4 (Design Rules & Nhiệt):**
-  - Bổ sung quy tắc cho linh kiện SMD: kích thước pad/clearance tối thiểu cho `0805`, `SOP-4` và (nếu chọn Tier 2) thiết kế **mảng Thermal Via (`0.3/0.6 mm`)** dưới pad Drain của `DPAK` để dẫn nhiệt xuyên sang đồng mặt `B.Cu` (đạt $R_{\theta JA} \approx 40\text{--}50^\circ\text{C/W}$, mát hơn cả TO-220 trần $62.5^\circ\text{C/W}$!).
+  - Bổ sung quy tắc cho linh kiện SMD: kích thước pad/clearance tối thiểu cho `1206`, `SOP-4` và (nếu chọn Tier 2) thiết kế **mảng Thermal Via (`0.3/0.6 mm`)** dưới pad Drain của `DPAK` để dẫn nhiệt xuyên sang đồng mặt `B.Cu` (đạt $R_{\theta JA} \approx 40\text{--}50^\circ\text{C/W}$, mát hơn cả TO-220 trần $62.5^\circ\text{C/W}$!).
   - Kiểm tra kỹ khoảng cách cách điện (*clearance*) trên bo nhỏ cho điện áp $34.2\text{ V}$ và đường công suất $10.8\text{ A}$ trên cả đồng 2oz lẫn phương án dự phòng 1oz.
 - **Phase 5 (Schematic):**
-  - Gán chuẩn footprint SMD `0805` và `1N5822` dựng đứng ngay trong Hierarchical Sheet của cụm khóa để đồng bộ tự động cả 9 kênh sang PCB.
+  - Gán chuẩn footprint **SMD `1206`** và `1N5822` dựng đứng ngay trong Hierarchical Sheet của cụm khóa để đồng bộ tự động cả 9 kênh sang PCB.
 - **Phase 6 (Layout & Floorplanning 2 mặt):**
-  - **Chiến lược "Tận dụng gầm `ESP32-S3`":** Cắm `ESP32-S3 N16R8` qua 2 thanh **Female Header cao 8.5 mm** $\Rightarrow$ giải phóng vùng $69 \times 24\text{ mm}$ ngay bên dưới thân board để xếp gọn nhóm trở `R_LED`, trở `R_stat` và đường bus điều khiển 9 kênh (lưu ý giữ trống vùng ăng-ten PCB ở đầu board ESP32-S3, không đi đồng công suất ngay dưới ăng-ten!).
+  - **Chiến lược "Tận dụng gầm `ESP32-S3`":** Cắm `ESP32-S3 N16R8` qua 2 thanh **Female Header cao 8.5 mm** $\Rightarrow$ giải phóng vùng $69 \times 24\text{ mm}$ ngay bên dưới thân board để xếp gọn nhóm trở `R_LED`, trở `R_stat` (`1206`) và đường bus điều khiển 9 kênh (lưu ý giữ trống vùng ăng-ten PCB ở đầu board ESP32-S3, không đi đồng công suất ngay dưới ăng-ten!).
   - **Chiến lược 2 cạnh Domino đối xứng:** Chia 32 chân Domino vào thành **2 dãy 16 chân đặt 2 bên trái–phải** (Cột 1–2 bên trái, Cột 3–4 bên phải), đặt 16 diode `1N5822` dựng đứng sát mép trong Domino, đặt 9 cụm khóa `STP55NF06L` + `VOM1271T` thành ma trận 3×3 ngay vùng trung tâm, và đặt khối `ESP32-S3 + INA228 + Cầu chì + TVS` dọc cạnh dưới/trên để thu gọn tối đa chiều dài dây công suất!
-  - **Hỗ trợ lắp 2 mặt có chọn lọc:** Đặt `R_g1, R_g2, C_gs` (`0805`) ở mặt `F.Cu` sát chân Gate (hoặc ngay dưới chân MOSFET ở mặt `B.Cu`) giúp triệt tiêu gần như tuyệt đối diện tích vòng lặp Gate–Source.
+  - **Hỗ trợ lắp 2 mặt có chọn lọc:** Đặt `R_g1, R_g2, C_gs` (`1206`) ở mặt `F.Cu` sát chân Gate (hoặc ngay dưới chân MOSFET ở mặt `B.Cu`) giúp triệt tiêu gần như tuyệt đối diện tích vòng lặp Gate–Source.
 
 ---
 
@@ -781,9 +798,9 @@ Toàn bộ các công trình trích dẫn dưới đây đều là tài liệu b
 | **MOSFET công suất chuẩn hóa** | **`STP55NF06L`** (60V, 55A, Logic-Level, $20\,\text{m}\Omega$ max @5V, TO-220) | Cân bằng hoàn hảo giữa $V_{DSS} \ge 60\text{ V}$, $V_{GS(th)} = 1.0\text{--}1.7\text{ V}$ tương thích `VOM1271T` $V_{OC,\min}=6.5\text{ V}$, $R_{DS(on)}$ đủ thấp để **không bị thermal runaway** ở $5.4\text{ A}$ ngay cả khi không tản nhiệt (vượt trội `FQP30N06L` và `IRL540N`), và $Q_g$ nhỏ hơn 3–4 lần so với `IRLB4030`/`STP75NF75`. |
 | **Chế độ ADC của INA228 (Shunt R015)** | **`ADCRANGE = 0`** ($\pm 163.84\text{ mV} \Rightarrow \pm 10.9227\text{ A}$), **`SHUNT_CAL = 4096 (0x1000)`**, $k_{\text{range}} = 1$ | Bắt buộc dùng `ADCRANGE = 0` vì `ADCRANGE = 1` bão hòa ngay tại $2.73\text{ A}$; đạt độ phân giải cực mịn ($20.8333\,\mu\text{A/LSB}$, $66.67\,\mu\text{W/LSB}$), tận dụng $60\text{--}84\%$ dải ADC ở dòng thực đo ($6.52\text{--}9.12\text{ A}$) và không có sai số làm tròn thanh ghi. |
 | **Bảo vệ quá áp TVS** | **`1.5KE43A`** (DO-201AD THT, $V_{RWM}=36.8\text{ V}$, $V_C=59.3\text{ V}$) | Vượt trên $V_{oc,4S}=34.2\text{ V}$ nên không rò dòng (tránh lỗi của `1.5KE39A` có $V_{RWM}=33.3\text{ V}$), đồng thời ghim áp $< 60\text{ V}$ bảo vệ đồng thời cả MOSFET 60V và INA228 85V. |
-| **Chống nhiễu Miller cho Gate** | **$R_{g1} = R_{g2} = 100\,\Omega$ + $C_{gs,\text{ext}} = 4.7\text{ nF}$** + tùy chọn $R_{gs} = 10\text{ M}\Omega$ (KHÔNG dùng $R_{gs}$ thấp) | Hạ biên độ xung Miller từ $1.06\text{--}2.11\text{ V}$ xuống $0.44\text{ V} \ll V_{GS(th),\min}=1.0\text{ V}$ mà không hút dòng DC $\mu\text{A}$ của `VOM1271T`. |
-| **Diode Bypass dàn pin** | **`1N5822`** (40V, 3A, DO-201AD dựng đứng, cho phép DNP) | Dư $4.68\times$ áp so với 1 tấm ($8.55\text{ V}$), chịu tốt $2.28\text{--}2.70\text{ A}$ ($T_j \approx 73\text{--}81^\circ\text{C} \ll 125^\circ\text{C}$), giá rẻ gấp đôi `SB560`, gắn dựng đứng giảm 50% diện tích PCB. |
-| **Tối ưu kích thước PCB bằng SMD** | **Chuyển toàn bộ 66 linh kiện thụ động & LED sang SMD `0805`/`1206`** + tận dụng gầm dưới `ESP32-S3` + dựng đứng `1N5822` (Tier 1: ~125×95 mm; hoặc Tier 2 Full-SMD DPAK + Domino 3.81 mm: $\le 100\times 100\text{ mm}$) | Cắt giảm **37–49% diện tích PCB** so với Full-THT (~165×110 mm), giảm mạnh chi phí đặt mạch JLCPCB đồng thời rút ngắn tối đa vòng Gate–Source chống nhiễu Miller. |
+| **Chống nhiễu Miller cho Gate** | **$R_{g1} = R_{g2} = 100\,\Omega$ + $C_{gs,\text{ext}} = 4.7\text{ nF}$** (loại bỏ hoàn toàn $R_{gs}$ ngoài) | Hạ biên độ xung Miller từ $1.06\text{--}2.11\text{ V}$ xuống $0.44\text{ V} \ll V_{GS(th),\min}=1.0\text{ V}$ mà không hút dòng DC $\mu\text{A}$ của `VOM1271T`; tận dụng mạch xả JFET nội giúp giảm thêm 9 linh kiện. |
+| **Diode Bypass dàn pin** | **Bắt buộc lắp đủ 16× `1N5822`** (40V, 3A, DO-201AD dựng đứng) | Dư $4.68\times$ áp so với 1 tấm ($8.55\text{ V}$), chịu tốt $2.28\text{--}2.70\text{ A}$ ($T_j \approx 73\text{--}81^\circ\text{C} \ll 125^\circ\text{C}$), giá rẻ gấp đôi `SB560`, gắn dựng đứng giảm 50% diện tích PCB. |
+| **Tối ưu kích thước PCB bằng SMD** | **Chốt toàn bộ 57 linh kiện thụ động & LED chuẩn SMD `1206`** ($3.2\times 1.6\text{ mm}$) + tận dụng gầm dưới `ESP32-S3` + dựng đứng `1N5822` (Tier 1: ~125×95 mm; hoặc Tier 2 Full-SMD DPAK + Domino 3.81 mm: $\le 100\times 100\text{ mm}$) | Cắt giảm **35–46% diện tích PCB** so với Full-THT (~160×105 mm), cực dễ hàn tay tại nhà (1/4W), giảm mạnh chi phí đặt mạch JLCPCB đồng thời rút ngắn tối đa vòng Gate–Source chống nhiễu Miller. |
 
 ---
 
@@ -791,8 +808,8 @@ Toàn bộ các công trình trích dẫn dưới đây đều là tài liệu b
 - **Linh kiện chủ chốt đã định hình làm đầu vào cho Phase 2:**
   - `18× STP55NF06L` (TO-220AB — hoặc dự phòng `IRLZ44N` 55V; tùy chọn Tier 2 SMD: `STD55NF06LT4` DPAK) — MOSFET khóa công suất hai chiều.
   - `9× VOM1271T` (SOP-4, pitch 2.54 mm) — Opto quang điện cách ly kích Gate.
-  - `18× R_g = 100 Ω`, `9× C_gs = 4.7 nF / 50V`, `9× R_gs = 10 MΩ` (DNP), `9× R_LED = 180 Ω`, `9× R_stat = 1 kΩ`, `9× LED báo`, `2× R_pullup = 4.7 kΩ`, `1× C_decouple = 100 nF` — **chuyển sang SMD `0805`/`1206`** để thu gọn kích thước PCB và giảm $L_{\text{loop}}$.
-  - `16× 1N5822` (DO-201AD, 40V 3A — gắn dựng đứng pitch 5.08 mm; cho phép DNP; phương án SMD Tier 2: `SS34`/`SK34`) — Diode bypass Schottky.
+  - `18× R_g = 100 Ω`, `9× C_gs = 4.7 nF / 50V`, `9× R_LED = 180 Ω`, `9× R_stat = 1 kΩ`, `9× LED báo`, `2× R_pullup = 4.7 kΩ` (DNP), `1× C_decouple = 100 nF` (**57 linh kiện chuẩn SMD `1206`**, đã loại bỏ `9× R_gs`) để dễ hàn tay, thu gọn kích thước PCB và giảm $L_{\text{loop}}$.
+  - `16× 1N5822` (DO-201AD, 40V 3A — **bắt buộc lắp đủ**, gắn dựng đứng pitch 5.08 mm; phương án SMD Tier 2: `SS34`/`SK34`) — Diode bypass Schottky.
   - `1× Cầu chì tổng 12A–15A` + đế giữ cầu chì THT; `1× 1.5KE43A` (DO-201AD; phương án SMD Tier 2: `SMBJ40A`) — TVS bảo vệ đầu ra.
   - `1× ESP32-S3 DevKit N16R8` (cắm 2×22 Female Header 2.54 mm cao 8.5 mm); `1× Module INA228 R015` (shunt $0.015\,\Omega$, 2512 2W, 10A).
   - `17× Domino 2P` (hoặc tổ hợp 4P/8P) bước `5.08 mm` (Tier 1) hoặc `3.81 mm` cho 32 chân vào + `5.08 mm` cho 2 chân ra (Tier 2) = 34 chân.
@@ -830,7 +847,7 @@ Toàn bộ các công trình trích dẫn dưới đây đều là tài liệu b
 ### `ISS-1.5` — Nguy cơ kích mở giả do ghép tụ Miller ($dV/dt$) & lỗi thiết kế điện trở kéo xuống $R_{gs}$
 - **(a) Mô tả vấn đề:** Với `STP55NF06L` ($V_{GS(th),\min} = 1.0\text{ V}$, $C_{rss}/C_{iss} = 0.0618$), một bước nhảy $dV/dt$ nhanh $34.2\text{ V}$ có thể cảm ứng xung $1.06\text{--}2.11\text{ V}$ trên Gate khi khóa đang OFF. Mặt khác, nếu đặt $R_{gs} = 10\text{ k}\Omega$ theo thói quen thiết kế mạch MOSFET thông thường sẽ triệt tiêu hoàn toàn áp kích của `VOM1271T`.
 - **(b) Nguyên nhân gốc rễ:** Dòng đầu ra của opto quang điện chỉ tính bằng $\mu\text{A}$ ($15\,\mu\text{A} \times 10\text{ k}\Omega = 0.15\text{ V}$), trong khi trở kháng xả động của mạch JFET nội trong `VOM1271T` cao hơn nhiều so với driver chủ động dòng Ampe.
-- **(c) Giải pháp đã chọn & lý do:** Bỏ hoàn toàn $R_{gs}$ giá trị thấp (chỉ giữ tùy chọn $10\text{ M}\Omega$); lắp điện trở Gate riêng $R_{g1}=R_{g2}=100\,\Omega$ chống dao động ký sinh và lắp **tụ chống Miller $C_{gs,\text{ext}} = 4.7\text{ nF}$** song song G–S để ép tỷ lệ chia áp tụ xuống $0.013$ (xung cảm ứng tối đa chỉ $0.44\text{ V} < 1.0\text{ V}$) mà không hút dòng DC.
+- **(c) Giải pháp đã chọn & lý do:** Loại bỏ hoàn toàn $R_{gs}$ ngoài (tận dụng mạch xả JFET nội của `VOM1271T` để vừa không hút dòng $\mu\text{A}$ vừa giảm 9 linh kiện); lắp điện trở Gate riêng $R_{g1}=R_{g2}=100\,\Omega$ chống dao động ký sinh và lắp **tụ chống Miller $C_{gs,\text{ext}} = 4.7\text{ nF}$** song song G–S để ép tỷ lệ chia áp tụ xuống $0.013$ (xung cảm ứng tối đa chỉ $0.44\text{ V} < 1.0\text{ V}$) mà không hút dòng DC.
 - **(d) Tác động/lưu ý tới các Phase sau:** Phase 2 đưa $18\times 100\,\Omega$ và $9\times 4.7\text{ nF}$ vào BOM; Phase 4 & 6 bắt buộc thực thi luật đi dây Gate (`F.Cu`) chồng khít trên Source return (`B.Cu`) với diện tích vòng lặp nhỏ nhất.
 
 ### `ISS-1.6` — Bẫy cấu hình `ADCRANGE` / `SHUNT_CAL` của `INA228` & bẫy chọn điện áp $V_{RWM}$ của diode TVS
